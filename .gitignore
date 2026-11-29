@@ -9,5 +9,6 @@ Thumbs.db
 .idea/
 *.log
 
-# Machine-local skill notes (keep private)
+# Machine-local skill files (keep private)
 skill/subagent-delegate/references/local-env.md
+skill/subagent-delegate/references/worker-order.md

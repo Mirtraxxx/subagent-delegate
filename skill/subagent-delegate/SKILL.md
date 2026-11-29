@@ -1,13 +1,39 @@
 ---
 name: subagent-delegate
-description: Orchestrate and validate weaker, cheaper, or local worker models on coding, refactoring, test, debugging, and optimization tasks so the strong orchestrator spends tokens on judgment (framing, plan review, invariant checks, proof verification) instead of typing code. Use whenever delegating implementation work to subagents or worker models (local or cloud), running a plan-then-execute checkpoint loop, auditing a worker's diff for regressions or gamed tests, or running metric-ratcheted optimization climbs.
+description: Orchestrate and validate weaker, cheaper, or local worker models on coding, refactoring, test, debugging, and optimization tasks from any T3 Code main-thread agent (Antigravity/Gemini, Codex, Grok, Pi, Claude) so the strong orchestrator spends tokens on judgment (framing, plan review, invariant checks, proof verification) instead of typing code. Use whenever delegating implementation work to worker models, setting up a multi-provider worker fallback order, running a plan-then-execute checkpoint loop, auditing a worker's diff for regressions or gamed tests, or running metric-ratcheted optimization climbs.
 ---
 
 # Subagent Delegate: Strong Orchestrator, Weaker Worker
 
 Spend orchestrator tokens on **judgment** (problem framing, plan review, invariant checks, proof verification). Spend worker tokens on **exploration and typing**.
 
-## 1. Split of work
+## 1. First-time setup & picking a worker
+
+### One-time `# Worker order` setup
+Look for a `# Worker order` section in `<skill-dir>/references/worker-order.md` (shared across all T3 Code providers) or in your active global instruction file (`AGENTS.md`, `GEMINI.md`, or `CLAUDE.md`). If present, use it and skip setup.
+
+If missing, run this once:
+1. Call `orchestrator_capabilities` to list the active providers, models, and effort options in this T3 Code install.
+2. Show the user that list and ask (using your structured question tool, recommending the strongest available coding worker first) which workers to use, in what order, and at what effort level.
+3. Save the answer to `<skill-dir>/references/worker-order.md` so **every** T3 Code main-thread provider reads the exact same order:
+   ```markdown
+   # Worker order
+
+   Coding jobs go to these workers, first to last; when one runs out of quota, use the next:
+   1. <providerInstanceId> / <model>, <effort>
+   2. ...
+   ```
+4. Tell the user in one line where it's saved and that they can edit or reorder it anytime.
+
+### Picking a worker on each thread
+- Call `orchestrator_capabilities` once per thread before the first `delegate_task`.
+- If a model in the saved order is unavailable, skip to the next one and tell the user.
+- When a worker's quota runs out, move to the next worker in the order instead of writing the code yourself. Never switch to a model outside the saved order without the user's say-so.
+- **Data boundary:** private data (personal datasets, credentials, transcripts, private media) goes **only** to a local worker—never point a cloud worker at a folder containing private data.
+
+---
+
+## 2. Split of work
 
 **Delegate to a worker:**
 - New files, features, refactors, tests, boilerplate, and mechanical multi-file edits.
@@ -20,12 +46,9 @@ Spend orchestrator tokens on **judgment** (problem framing, plan review, invaria
 - Subtle logic with no testable oracle (write or commission a test that exposes the invariant, then delegate).
 - Small edits (under ~50 lines in code you have already read), or anything the user asked you to do yourself.
 
-**Data boundary:**
-- Private data (personal datasets, credentials, transcripts, private media) goes **only** to a local worker—never point a cloud worker at a folder containing private data.
-
 ---
 
-## 2. The Orchestration Loop
+## 3. The Orchestration Loop
 
 ### Step 1 — Bare-bones problem brief
 Write a short, self-contained brief (the worker has none of this conversation's context):
@@ -37,7 +60,7 @@ If the project lacks a fast self-test command (or screenshot script for visual w
 
 ### Step 2 — Read-only Plan Pass
 Skip only for tiny or purely mechanical edits. Otherwise, let the worker explore read-only first:
-- **In T3 Code:** call `orchestrator_capabilities` once per thread, then launch `delegate_task` with `interactionMode: "plan"` on the chosen worker provider/model.
+- **In T3 Code:** launch `delegate_task` with `interactionMode: "plan"` on the chosen worker provider/model/effort. Also state *"Explore read-only and do not edit any files"* in the brief (in case a provider does not enforce read-only strictly).
 - **Outside T3 Code:** use `references/cli-fallback.md` (`delegate-run.mjs --plan`).
 - Require the worker to reply with:
   1. **Root cause / findings:** where the behavior lives and why it happens.
@@ -58,18 +81,18 @@ Run the worker in an isolated workspace with the **approved plan**, **exact allo
 
 ```text
 Worker house rules:
-- Stay strictly inside your assigned workspace/worktree folder.
+- Stay strictly inside your assigned workspace/worktree folder; run every command from there.
 - Work incrementally: finish and save one piece before reading much more. Read at most 3 files per turn; read targeted ranges in long files.
 - Use `edit` for existing files and `write` only for brand-new files. Never rewrite a whole existing file from memory.
 - Only create or modify the approved files listed below. Do not touch anything else.
 - Never delete existing code the task does not ask you to change (imports, definitions, fallbacks, or template tags like <style>/<script>/<link>). If something seems dead, leave it and mention it in your summary.
 - When replacing a function or block, remove the old copy so only one version exists.
-- Run only targeted tests while iterating, then the full required proof after your last edit.
+- Run only targeted tests while iterating, then the full required proof after your last edit, and stop once it passes.
 - Reply with a concise summary of what changed, anything deleted, and the exact verification commands and results.
 ```
 
-- **In T3 Code:** commit any prerequisite changes first (worktrees branch from `HEAD`), then launch `delegate_task` with `isolation: "worktree"` and `interactionMode: "default"`. Starting execution in a fresh task with the approved plan keeps a weaker/local model's context clean instead of carrying exploration bloat.
-- **Watching:** wait for completion rather than polling in a loop. If a run clearly stalls (past ~2× expected time, stuck in loops with no edits, or editing outside scope), cancel it (`task_cancel`), inspect why, and relaunch with a sharper brief.
+- **In T3 Code:** commit any prerequisite changes first (worktrees branch from `HEAD`), then launch `delegate_task` with `isolation: "worktree"` and `interactionMode: "default"`, passing explicit `providerInstanceId`, `model`, and `options`. Starting execution in a fresh task with the approved plan keeps weaker/local models' context clean instead of carrying exploration bloat. If a provider tends to start its shell outside the worktree, name the worktree path on line 1 of the brief.
+- **Watching:** follow `next` from `delegate_task`; do not poll with sleeps or loops. If a run clearly stalls (past ~2× expected time, stuck in loops with no edits, or editing outside scope), cancel it (`task_cancel`), diagnose why, and relaunch with a sharper brief.
 
 ### Step 5 — Audit, Verify & Feedback
 **Never trust the worker's summary.** Judge by automated audit, independent proof, and the diff:
@@ -87,13 +110,13 @@ Worker house rules:
    - **Test diff first:** reject gamed checks (loosened assertions, special-cased inputs, mocked-out real logic, lowered thresholds, skipped cases).
    - **Code diff next:** verify every `REMOVED-CODE`, `DUPLICATE-DEF`, and `OUT-OF-SCOPE` flag; watch for invented APIs, silent fallbacks, or broken invariants.
 4. **Accept or bounce back:**
-   - Clean → merge/apply the worktree changes and verify on the target branch.
+   - Clean → merge/apply the worktree changes, verify on the target branch, and clean up the worktree.
    - Missed → fix trivial one-liners yourself; otherwise launch a new `delegate_task` with a **1–2 line pointer** at what failed plus the exact failure output (do not write the fix for it).
    - **Escalation rule:** step in and write it yourself only after **two** feedback rounds still miss the done criteria.
 
 ---
 
-## 3. Climb Briefs (Optimization & Tuning)
+## 4. Climb Briefs (Optimization & Tuning)
 
 Use this pattern whenever optimizing a measurable metric (FPS, latency, memory, throughput, win rate, accuracy):
 
@@ -114,7 +137,8 @@ Done: beats target, baseline updated via <check command --update>, losing varian
 
 ---
 
-## 4. References
+## 5. References
 
 - **Non-T3 / headless CLI execution (`omp` wrapper & clean copies):** read `references/cli-fallback.md`.
+- **Saved worker order (created on first run):** `references/worker-order.md`.
 - **Machine-local servers & launchers (optional):** if `references/local-env.md` exists alongside this skill, check it before launching or troubleshooting local models on this machine.
