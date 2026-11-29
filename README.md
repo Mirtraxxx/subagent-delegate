@@ -1,28 +1,66 @@
-# Claude Code + local Qwen: offload the coding, keep the judgment
+# Subagent Delegate: offload the coding, keep the judgment
 
-This repo is a working setup for using **Claude Code as the architect and reviewer** while a
-**local Qwen model writes the code**. Claude writes a self-contained spec, hands it to the local
-model through [oh-my-pi (omp)](https://github.com/can1357/oh-my-pi) in headless mode, then reads
-the diff, runs the tests and fixes or sends back what's wrong. The point is to make a Claude plan
-last longer: the bulk output tokens (the code itself) come from your own GPU.
+A model-agnostic skill and guardrail toolkit for using **a strong orchestrator model for judgment**
+(framing, plan review, invariant checks, proof verification) while **weaker, cheaper, or local worker
+models do the exploration and coding**.
 
-What's in here:
+Works natively in **T3 Code** across any provider (`delegate_task` with `interactionMode: "plan"` and
+`isolation: "worktree"`, including local models via `pi`/OMP as well as cloud workers), and includes a
+zero-dependency CLI runner for running headless [oh-my-pi (omp)](https://github.com/can1357/oh-my-pi)
+against any local OpenAI-compatible server outside T3 Code.
+
+## The Orchestrator ↔ Worker Loop
+
+1. **Bare-bones problem brief** — what's wrong or wanted, non-obvious constraints, and **testable done criteria** (no guessed root cause, no file list yet).
+2. **Read-only plan pass** — the worker explores the codebase read-only and returns root cause, exact files to touch, and its proof plan.
+3. **Orchestrator plan gate** — spot-check load-bearing claims, reject band-aids or weak tests, catch missed callers/invariants, and split >~300-line jobs before approving.
+4. **Bounded execution** — run the worker in an isolated worktree with the approved plan, allowed files, and compact small-model house rules (incremental edits, `edit` over full-file rewrites, no unrelated deletions).
+5. **Audit, verify & feedback** — run `scripts/audit-diff.mjs` against the worker's diff (`OUT-OF-SCOPE`, `MISSING`, `REMOVED-CODE`, `DUPLICATE-DEF`, `TEST-ASSERTION-REMOVED`), re-run the proof yourself (verifying red-before-green on bug fixes), read the diff tests-first, and bounce back with a 1–2 line pointer if needed (escalating to write it yourself only after two failed rounds).
+
+Also includes **Climb Briefs** for metric-ratcheted optimization and tuning (`perf/baseline.json` + proxy verification + anti-gaming review).
+
+## What's in here
 
 | Path | What it is |
 |---|---|
-| `skill/qwen-delegate/SKILL.md` | Claude Code skill: when and how to delegate to Qwen, and how to verify the result |
-| `skill/qwen-delegate/qwen-run.mjs` | Wrapper that runs one coding job: adds house rules to the brief, runs omp headless, diffs the project into `%TEMP%\qwen-runs\`, flags empty/timeout/out-of-scope runs plus removed imports/definitions and duplicated functions, and appends a ledger line that counts only the job's own files |
-| `claude-md/CLAUDE.md.snippet` | Policy section for `~/.claude/CLAUDE.md` that makes delegation the default |
-| `server/exl3_openai_server.py` | OpenAI-compatible FastAPI server on exllamav3, with DFlash2 speculative decoding and request batching |
-| `server/console_view.py` | The server's live console: a panel pinned at the bottom (or plain lines with `CONSOLE_STYLE=lines`), one line per finished request, and a worker letter per client conversation |
-| `server/launch-27b.bat` | Windows launcher for the 27B with the recommended settings (`-ambs 2`) |
-| `server/requirements.txt` | Python deps for the server (versions from the reference machine) |
+| `skill/subagent-delegate/SKILL.md` | Model-agnostic orchestration & validation skill (brief → plan gate → bounded execution → diff audit & proof → climb briefs) |
+| `skill/subagent-delegate/scripts/audit-diff.mjs` | Provider-agnostic git diff auditor (zero deps): flags `OUT-OF-SCOPE`, `MISSING`, `REMOVED-CODE`, `DUPLICATE-DEF`, and `TEST-ASSERTION-REMOVED` on any worktree or branch |
+| `skill/subagent-delegate/scripts/delegate-run.mjs` | Optional CLI wrapper for headless `omp` outside T3 Code: dynamic `/v1/models` detection, `--plan`/`--go` sessions, snapshot diffing, guardrails, and CSV ledger |
+| `skill/subagent-delegate/references/cli-fallback.md` | Reference for headless `omp`, clean `git archive` copies, and compaction settings outside T3 Code |
+| `policy/AGENTS.md.snippet` | Drop-in global policy snippet for `AGENTS.md`, `GEMINI.md`, or `CLAUDE.md` |
+| `ledger.example.csv` | Header for an optional per-job savings ledger |
+| `server/exl3_openai_server.py` | Reference local server: OpenAI-compatible FastAPI server on exllamav3 with DFlash2 speculative decoding and request batching |
+| `server/console_view.py` | Live bottom-pinned request console for the reference server |
+| `server/launch-27b.bat` | Reference Windows launcher for a 27B EXL3 model (`-ambs 2`) |
+| `server/requirements.txt` | Python deps for the reference server |
 | `patches/dflash2-contiguous.patch` | exllamav3 1.5.1 fix needed for batching with DFlash2 |
-| `omp/models.yml`, `omp/config.yml` | omp provider/model entry for the local server, and optional role mapping |
+| `omp/models.yml`, `omp/config.yml` | Example `omp` provider/model config for a local OpenAI-compatible server |
 | `bench/conc.py` | Throughput benchmark with 1, 2 or 3 concurrent requests |
-| `ledger.example.csv` | Header for a per-job savings ledger (see below) |
 
-## Hardware and model
+## Install the skill
+
+Copy `skill/subagent-delegate` into your agent's global skills folder (or project `.agents/skills/`):
+
+- **T3 Code (Antigravity + Codex):** put one canonical copy in `%USERPROFILE%\.gemini\config\skills\subagent-delegate` (T3 junctions Antigravity's `config\skills` there automatically) and junction it into `%USERPROFILE%\.codex\skills\subagent-delegate` so every orchestrator shares the same folder:
+  ```powershell
+  Copy-Item -Recurse skill\subagent-delegate "$env:USERPROFILE\.gemini\config\skills\"
+  cmd /c mklink /J "$env:USERPROFILE\.codex\skills\subagent-delegate" "$env:USERPROFILE\.gemini\config\skills\subagent-delegate"
+  ```
+- **Other agents / per-project:** copy `skill/subagent-delegate` to `.agents/skills/subagent-delegate` in your repo (or `~/.claude/skills/` if using Claude Code).
+- **Scripts requirement:** Node 18+ and `git` on `PATH` (zero npm dependencies).
+- Optionally paste `policy/AGENTS.md.snippet` into your global `AGENTS.md` / `GEMINI.md` / `CLAUDE.md`.
+
+### Auditing any worker's worktree
+
+```bash
+node skill/subagent-delegate/scripts/audit-diff.mjs --repo <worktree-dir> --base <base-commit-or-HEAD> --files "src/a.ts,tests/a.test.ts"
+```
+
+---
+
+## Reference local setup (RTX 3090 + exllamav3)
+
+The skill itself is model- and server-agnostic (it works with any OpenAI-compatible server on `http://127.0.0.1:8080/v1` or any T3 Code provider). Below is the original single-GPU reference setup and benchmark data from this repo:
 
 - Windows 11, one **RTX 3090 (24 GB)**.
 - Model: **Swift 1.5 Qwen 3.8 27B Uncensored, EXL3 3.75bpw**:
@@ -117,42 +155,28 @@ Merge `omp/models.yml` into `%USERPROFILE%\.omp\agent\models.yml`. Optionally co
 and omp's own subagent fan-out is off. The reference machine also points omp's shell at Git Bash in
 `%USERPROFILE%\.omp\agent\settings.json`: `{ "shellPath": "C:\\Program Files\\Git\\bin\\bash.exe" }`.
 
-### 5. Install the Claude Code skill and policy
+### 5. Run outside T3 Code (optional CLI wrapper)
 
-```powershell
-Copy-Item -Recurse skill\qwen-delegate "$env:USERPROFILE\.claude\skills\"
+If you aren't using T3 Code's built-in `delegate_task` + `pi` provider, run the local worker through
+`skill/subagent-delegate/scripts/delegate-run.mjs` (Node 18+ and `omp` on `PATH`):
+
+```bash
+W="skill/subagent-delegate/scripts/delegate-run.mjs"
+node "$W" --cwd <project> --brief <problem-brief.md> --task <label> --plan
+node "$W" --cwd <project> --brief <go-or-revisions.md> --task <label> --go --files "src/a.js,tests/a.test.js"
 ```
 
-The wrapper needs Node 18+ and `omp` on the PATH (`node qwen-run.mjs` with no arguments prints its options).
-
-In the installed `SKILL.md`, replace `<QWEN_SERVER_DIR>` with the folder that holds the server and
-launcher (and delete the Flash-Next row if you don't run it). Then paste
-`claude-md/CLAUDE.md.snippet` into `~/.claude/CLAUDE.md`, again replacing `<QWEN_SERVER_DIR>`.
-
-## What a delegation looks like
-
-Claude runs something like this, with a complete brief (Qwen has none of the conversation's
-context: name the files, the goal and the expected output):
-
-```powershell
-omp -p --no-session --model llamacpp/qwen3.8-27b --thinking low --tools read,grep,glob,edit,write --cwd <project> "<brief>"
-```
-
-Then it reads the diff, runs the build and tests, and either accepts, fixes small things itself,
-or reruns Qwen quoting the exact failure.
+See `skill/subagent-delegate/references/cli-fallback.md` for full options and compaction tuning.
 
 ## Tips
 
-- **`--cwd` is required.** omp moves itself to a temp dir when started from the home folder.
-- **`--thinking low` for mechanical briefs.** At `medium` the model sometimes spends the whole
-  budget thinking and outputs nothing.
-- **Tools:** `read,grep,glob,edit,write` for code-writing tasks (`edit` is find/replace);
-  `read,grep,glob` for review and analysis. Never give it write access outside the project.
-- **Treat the output as an untrusted draft.** Always review the diff yourself (not Qwen's summary
-  of it) and run the tests.
-- omp prints a "Working..." status line to stderr; PowerShell shows it as a NativeCommandError.
-  It's harmless: check the exit code and stdout.
-- With `-ambs 2`, two Qwen jobs can run in parallel when they touch different files.
+- **`--cwd` is required.** `omp` moves itself to a temp dir when started from `$HOME`.
+- **Plan before editing.** Spend orchestrator judgment on the read-only plan pass (spot-check load-bearing claims, reject band-aids, verify proof quality) rather than pre-reading the whole codebase.
+- **Tools:** `read,grep,glob,edit,write,bash` for code-writing tasks (`edit` is find/replace);
+  `read,grep,glob` for read-only plan and analysis passes. Never grant write access outside the project.
+- **Treat worker output as an untrusted draft.** Always run `audit-diff.mjs`, re-run the tests yourself (confirming red-before-green on bug fixes), and read the diff—tests first.
+- `omp` prints a "Working..." status line to stderr; PowerShell displays it as a `NativeCommandError`.
+  It is harmless—check the exit code and stdout.
 
 ## Throughput (RTX 3090, thinking off)
 
@@ -166,6 +190,58 @@ Measured with `bench/conc.py` (`python conc.py <prose|code> 1 2 3`), 700-token r
 
 Real coding jobs run at about 130 tok/s single. Code is faster than prose, most likely because
 DFlash2's drafts get accepted more often on predictable text. A third slot fits in VRAM but lowers total throughput.
+
+## GPU settings under a 300 W cap (RTX 3090, 27B)
+
+`bench/gpu_sweep.py` ran the same benchmark under ten MSI Afterburner settings. Each one is a curve that goes
+flat from the given voltage, with memory at +999 MHz unless noted, and the power limit at 71% (298 W).
+A "typical job" is the average real request this setup gets: 2,877 new prompt tokens in, 1,226 out.
+Board power and memory temperature come from GPU-Z (`bench/gpuz_join.py`). Everything else comes from `bench/report.py`.
+
+| Setting | Clock under load | Code tok/s | Read 16K tok/s | Typical job | GPU energy per job | Board W avg / 1 s peak | Memory °C max |
+|---|---|---|---|---|---|---|---|
+| **750 mV @ 1620** | 1,650 | 158 | 946 | **10.8 s (-12%)** | **3.02 kJ (0%)** | 279 / 302 | 100 |
+| 850 mV @ 1800 | 1,710 | 159 | 924 | 10.8 s (-12%) | 3.22 kJ (+6%) | 296 / 313 | 104 |
+| 825 mV @ 1755 | 1,740 | 153 | 918 | 11.2 s (-10%) | 3.30 kJ (+9%) | 293 / 306 | 102 |
+| 787 mV @ 1680 | 1,695 | 146 | 895 | 11.6 s (-6%) | 3.29 kJ (+9%) | 287 / 305 | 102 |
+| stock curve | 1,635 | 148 | 821 | 11.8 s (-4%) | 3.53 kJ (+17%) | 296 / 310 | 102 |
+| 700 mV @ 1455, memory +500 | 1,500 | 140 | 831 | 12.2 s (-1%) | 3.00 kJ (-1%) | 243 / 268 | 98 |
+| 700 mV @ 1455 (baseline) | 1,485 | 140 | 798 | 12.3 s | 3.03 kJ | 233 / 273 | 94 |
+| 900 mV @ 1875 | 1,665 | 132 | 911 | 12.4 s (+1%) | 3.70 kJ (+22%) | 291 / 316 | 104 |
+| 700 mV @ 1455, memory +0 | 1,500 | 138 | 790 | 12.5 s (+1%) | 3.01 kJ (-1%) | 239 / 277 | 100 |
+| 700 mV @ 1350 | 1,380 | 126 | 818 | 13.3 s (+8%) | 3.14 kJ (+4%) | 238 / 268 | 96 |
+
+- **750 mV @ 1620 MHz is the sweet spot.** It does a job 12% faster than 700 mV @ 1455 and uses the same
+  GPU energy per job. Counting the rest of the PC, it uses slightly less.
+- **Above about 790 mV the power limit decides the clock.** The driver reports "SW Power Cap" there, so more
+  voltage only lowers the clock. 900 mV ran slower than 750 mV and cost 22% more energy per job.
+  The stock curve is the worst trade: 4% faster than the baseline for 17% more energy.
+- **The memory overclock barely matters for this model.** Memory at +0, +500 and +999 came out within the
+  run-to-run noise of about ±5%. Under CUDA the card stays in the P2 state, where memory runs a little below its gaming clock.
+  A repeat at 750 mV @ 1620 (`gpu_sweep.py 27b-mem`: three passes each, order rotated) found the same.
+  +999 was about 2% faster than +0, drew about 5 W more, and ran the memory about 1 °C hotter.
+  A game was running during that repeat, so its absolute speeds are about 15% low. The comparison between settings still holds.
+  Memory heat comes from the traffic itself, so lowering the memory clock barely cools it.
+- **The power limit is an average.** At settings that hit the cap, GPU-Z's one-second board power reached 302–316 W
+  even with the limit at 298 W. If you need a hard ceiling, set the limit lower.
+- **Watch the memory temperature.** GDDR6X on a 3090 reached 100–104 °C at the higher settings. It throttles at 110 °C.
+  Fan curves follow the core temperature, which stays around 70 °C here, so the fans don't respond to memory heat.
+  Readings depend on run order, because the memory heats up and cools down slowly.
+
+### Compared with a bigger model on the same card
+
+The same benchmark against Swift 1.5 Flash-Next 180B (IQ2_XS, MoE, part of it on the CPU). It ran at 750 mV @ 1635,
+and the 27B at 700 mV @ 1455:
+
+| Test | 27B (EXL3 + DFlash2) | Flash-Next 180B IQ2_XS |
+|---|---|---|
+| Read a 2K / 16K / 64K prompt | 665 / 798 / 589 tok/s | 735 / 1,848 / 2,157 tok/s |
+| Write code / prose | 124 / 53 tok/s | 104 / 69 tok/s |
+| Write code after a 32K prompt | 90 tok/s | 85 tok/s |
+| Agent turn (16K cached + 2K new) | 3.2 s to first token, then 105 tok/s | 2.3 s, then 106 tok/s |
+| 2 requests at once | 156 tok/s total | 101 tok/s total |
+
+The 180B reads long prompts 2–4x faster. The 27B writes code faster and handles parallel jobs better.
 
 ## Does it actually save Claude tokens?
 

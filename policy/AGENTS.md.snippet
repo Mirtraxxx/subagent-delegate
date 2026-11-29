@@ -1,0 +1,10 @@
+# Offload implementation to worker models; keep judgment in the orchestrator
+
+Load the `subagent-delegate` skill before briefing, starting, or reviewing a worker model.
+
+- **Delegate:** new files, features, refactors, tests, boilerplate, reproducible debugging, and measurable optimization/tuning. Split changes over ~300 lines into ~15-minute steps and verify each before briefing the next.
+- **Keep for the orchestrator:** architecture and product decisions needing user input, security-sensitive code, subtle logic without a testable oracle (add a test first when possible), small edits (under ~50 lines in code you have already read), and anything the user asked you to do directly.
+- **Private data stays local:** never point a cloud worker at folders containing private datasets, personal media, transcripts, or credentials; route those jobs to a local worker only.
+- **Plan before editing:** for non-trivial jobs, run a read-only plan pass first and judge the plan (spot-check load-bearing claims, root cause vs. band-aid, hidden callers/invariants, proof quality) before approving execution.
+- **Done means proven:** never pass a worker's output on unchecked. Run `scripts/audit-diff.mjs` against the worker's diff, re-run the proof commands yourself (verifying red-before-green on bug fixes), and read the diff—tests first.
+- **Feedback, then escalate:** send a short 1–2 line pointer on failure rather than fixing it yourself; step in directly only after two failed rounds.
