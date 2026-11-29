@@ -39,7 +39,7 @@ Requires Node 18+ and `git` on `PATH` (zero npm dependencies).
   # cmd /c mklink /J "$env:PI_CODING_AGENT_DIR\skills\subagent-delegate" $canon
   ```
 - **Per-project / other agents:** copy `skill/subagent-delegate` into `.agents/skills/subagent-delegate` (or your agent's global skills folder).
-- Optionally drop `policy/AGENTS.md.snippet` into your global `AGENTS.md`, `GEMINI.md`, or `CLAUDE.md`.
+- **Make delegation the default (recommended):** skills load on demand, so without an always-on rule agents will still edit code directly on ordinary coding prompts. Add `policy/AGENTS.md.snippet` to your global instruction file (`~/.codex/AGENTS.md`, `~/.grok/rules/`, `~/.claude/CLAUDE.md`, and for T3 Code's Antigravity instances, `<t3-antigravity-config>/GEMINI.md` or `rules/`).
 
 ## Quick usage
 

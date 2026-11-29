@@ -1,6 +1,6 @@
 ---
 name: subagent-delegate
-description: Orchestrate and validate weaker, cheaper, or local worker models on coding, refactoring, test, debugging, and optimization tasks from any T3 Code main-thread agent (Antigravity/Gemini, Codex, Grok, Pi, Claude) so the strong orchestrator spends tokens on judgment (framing, plan review, invariant checks, proof verification) instead of typing code. Use whenever delegating implementation work to worker models, setting up a multi-provider worker fallback order, running a plan-then-execute checkpoint loop, auditing a worker's diff for regressions or gamed tests, or running metric-ratcheted optimization climbs.
+description: Default coding workflow for any T3 Code main-thread orchestrator (Antigravity/Gemini, Codex, Grok, Pi, Claude). Use BEFORE editing code on any non-trivial feature, bug fix, refactor, test suite, or optimization (>50 lines or multi-file) to delegate exploration and typing to a worker model via a plan-then-execute loop, diff audit, and independent verification—keeping orchestrator tokens for judgment. Also use to set up or update the multi-provider worker fallback order.
 ---
 
 # Subagent Delegate: Strong Orchestrator, Weaker Worker

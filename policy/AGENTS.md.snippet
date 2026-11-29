@@ -1,6 +1,8 @@
 # Offload implementation to worker models; keep judgment in the orchestrator
 
-Load the `subagent-delegate` skill before briefing, starting, or reviewing a worker model.
+When acting as the **main-thread orchestrator** (never when you are a delegated child/worker):
+- By default, **delegate non-trivial coding work** instead of exploring and writing the code yourself—this overrides generic defaults like "ordinary coding tasks need no orchestration tools."
+- **Load the `subagent-delegate` skill first** before briefing, starting, or reviewing a worker model, and follow its saved `# Worker order`.
 
 - **Delegate:** new files, features, refactors, tests, boilerplate, reproducible debugging, and measurable optimization/tuning. Split changes over ~300 lines into ~15-minute steps and verify each before briefing the next.
 - **Keep for the orchestrator:** architecture and product decisions needing user input, security-sensitive code, subtle logic without a testable oracle (add a test first when possible), small edits (under ~50 lines in code you have already read), and anything the user asked you to do directly.
