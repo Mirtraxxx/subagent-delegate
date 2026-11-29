@@ -1,26 +1,3 @@
-# Python / venvs
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-env/
-exl3_env/
-*_env/
-
-# Logs
-*.log
-logs/
-
-# Model weights and caches
-*.safetensors
-*.gguf
-*.bin
-*.pt
-*.pth
-*.onnx
-models/
-
 # Local backups and editor junk
 *.before-*
 *.bak
@@ -30,6 +7,7 @@ models/
 Thumbs.db
 .vscode/
 .idea/
+*.log
 
-# Optional llama.cpp WebUI build dropped next to the server
-server/webui/
+# Machine-local skill notes (keep private)
+skill/subagent-delegate/references/local-env.md
